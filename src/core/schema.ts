@@ -1,5 +1,11 @@
 import type { ModelThinkingLevel, Transport } from "@earendil-works/pi-ai";
 import { DEFAULT_COMPACTION_POLICY, type QueueMode } from "@earendil-works/pi-durable";
+import { BACKEND_IDS } from "../providers/backends";
+import {
+  DEFAULT_LOCAL_ENGINE_SETTINGS,
+  LOCAL_ENGINE_RUNTIMES,
+  type LocalEngineSettings,
+} from "../localEngine/constants";
 
 const PERMISSION_MODE_IDS = ["ask", "allow-edits", "full-access"] as const;
 export type PermissionMode = (typeof PERMISSION_MODE_IDS)[number];
@@ -63,10 +69,51 @@ const customModels: Field<Record<string, string[]>> = (value) =>
     ? (value as Record<string, string[]>)
     : {};
 
+const localEngine: Field<LocalEngineSettings> = (value) => {
+  const input =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const runtime =
+    typeof input.runtime === "string" &&
+    (LOCAL_ENGINE_RUNTIMES as readonly string[]).includes(input.runtime)
+      ? (input.runtime as LocalEngineSettings["runtime"])
+      : DEFAULT_LOCAL_ENGINE_SETTINGS.runtime;
+  return {
+    binaryPath:
+      typeof input.binaryPath === "string"
+        ? input.binaryPath.slice(0, 500)
+        : DEFAULT_LOCAL_ENGINE_SETTINGS.binaryPath,
+    modelPath:
+      typeof input.modelPath === "string"
+        ? input.modelPath.slice(0, 500)
+        : DEFAULT_LOCAL_ENGINE_SETTINGS.modelPath,
+    modelId:
+      typeof input.modelId === "string" && input.modelId.length > 0
+        ? input.modelId.slice(0, 120)
+        : DEFAULT_LOCAL_ENGINE_SETTINGS.modelId,
+    runtime,
+    contextTokens:
+      Number.isInteger(input.contextTokens) &&
+      (input.contextTokens as number) >= 512 &&
+      (input.contextTokens as number) <= 32_768
+        ? (input.contextTokens as number)
+        : DEFAULT_LOCAL_ENGINE_SETTINGS.contextTokens,
+    threads:
+      Number.isInteger(input.threads) &&
+      (input.threads as number) >= 1 &&
+      (input.threads as number) <= 16
+        ? (input.threads as number)
+        : DEFAULT_LOCAL_ENGINE_SETTINGS.threads,
+  };
+};
+
 const settingsFields = {
   providerId: text("openrouter"),
   modelId: text("qwen/qwen3.7-flash"),
   thinkingLevel: oneOf(THINKING_LEVELS, "medium"),
+  backend: oneOf(BACKEND_IDS, "cloud"),
+  localEngine,
   permissionMode: oneOf(PERMISSION_MODE_IDS, "ask"),
   includeSelection: flag(true),
   hideThinkingBlock: flag(false),

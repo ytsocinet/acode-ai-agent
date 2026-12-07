@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-durable/env";
 
 /** One database holds every chat: a small virtual file tree plus the chat index. */
-export const AGENT_DB_NAME = "acode-ai-agent-chats";
+export const AGENT_DB_NAME = "akode-agent-swarm-chats";
 const DB_VERSION = 1;
 const NODES = "nodes";
 const CHUNKS = "chunks";

@@ -10,6 +10,9 @@ import type {
 import type { QueueMode } from "@earendil-works/pi-durable";
 import type { QuestionnairePrompt } from "../ask/types";
 import type { PermissionMode } from "./schema";
+import type { BackendId } from "../providers/backends";
+import type { LocalEngineSettings } from "../localEngine/constants";
+import type { LocalEngineSnapshot } from "../localEngine/server";
 import type { SlashCommand } from "./slashCommands";
 import type { CustomEndpoint } from "../providers/customEndpoints";
 import type { Task } from "../tasks/types";
@@ -26,6 +29,10 @@ export type AgentSettings = {
   providerId: ProviderId;
   modelId: string;
   thinkingLevel: ModelThinkingLevel;
+  /** Local (on-phone GGUF) / HP (Ollama server) / Cloud (Gemini, OpenRouter, …). */
+  backend: BackendId;
+  /** On-phone GGUF engine setup: binary + model paths, runtime, context, threads. */
+  localEngine: LocalEngineSettings;
   permissionMode: PermissionMode;
   includeSelection: boolean;
   hideThinkingBlock: boolean;
@@ -215,6 +222,8 @@ export type PublicAgentState = {
   failure?: RunFailureNotice;
   /** The active chat's own auto-compaction choice; undefined follows Pi settings. */
   chatAutoCompaction?: boolean;
+  /** On-phone GGUF engine state (Phase 2); the ConfigSheet reads this for the Local engine row. */
+  localEngine: LocalEngineSnapshot;
   /** Older turns of the active chat exist that are not loaded yet. */
   hasEarlier?: boolean;
   activeChatId?: string;

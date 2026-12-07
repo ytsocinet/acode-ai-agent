@@ -1,14 +1,17 @@
 import { DEFAULT_COMPACTION_POLICY } from "@earendil-works/pi-durable";
-import { sanitizeCustomEndpoints } from "../providers/customEndpoints";
+import { DEFAULT_LOCAL_ENGINE_SETTINGS } from "../localEngine/constants";
+import { hpOllamaEndpoint, sanitizeCustomEndpoints } from "../providers/customEndpoints";
 import { parseSettings } from "./schema";
 import type { AgentSettings } from "./types";
 
-const STORAGE_KEY = "acode.ai-agent.settings.v1";
+const STORAGE_KEY = "akode.agent-swarm.settings.v1";
 
 export const DEFAULT_SETTINGS: AgentSettings = {
   providerId: "openrouter",
   modelId: "qwen/qwen3.7-flash",
   thinkingLevel: "medium",
+  backend: "cloud",
+  localEngine: { ...DEFAULT_LOCAL_ENGINE_SETTINGS },
   permissionMode: "ask",
   includeSelection: true,
   hideThinkingBlock: false,
@@ -37,7 +40,11 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   activeWorkspaceId: "",
   activeChatId: "",
   customModels: {},
-  customEndpoints: [],
+  // Fresh installs start with Aaron's HP Ollama endpoint already there —
+  // the preset picker stays for adding more. Existing stored settings are
+  // never clobbered: see #read, which seeds only when the stored record
+  // never had any custom endpoints.
+  customEndpoints: [hpOllamaEndpoint()],
 };
 
 export class SettingsStore {
@@ -84,7 +91,14 @@ export class SettingsStore {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       if (parsed.autoApproveEdits === true && parsed.permissionMode === undefined)
         parsed.permissionMode = "allow-edits";
-      return this.#sanitize({ ...DEFAULT_SETTINGS, ...parsed });
+      // Seed the HP endpoint only when the stored record never had any
+      // custom endpoints (fresh install, or settings from before endpoints
+      // existed). A stored empty list means the user cleared them — leave
+      // it empty; a stored list of any kind is never injected into.
+      const hadEndpointsKey = Array.isArray(parsed.customEndpoints);
+      const sanitized = this.#sanitize({ ...DEFAULT_SETTINGS, ...parsed });
+      if (!hadEndpointsKey) sanitized.customEndpoints = [hpOllamaEndpoint()];
+      return sanitized;
     } catch {
       return { ...DEFAULT_SETTINGS };
     }

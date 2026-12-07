@@ -26,7 +26,19 @@ import type {
   PublicAgentState,
   WorkspaceInfo,
 } from "../core/types";
-import { isLoopbackUrl, type CustomEndpoint } from "../providers/customEndpoints";
+import { BACKENDS, backendForProvider } from "../providers/backends";
+import { AKODE_BINARY_RELEASE } from "../localEngine/binary";
+import {
+  DEFAULT_LOCAL_MODEL,
+  formatBytes,
+  LOCAL_MODELS,
+  localModelById,
+} from "../localEngine/models";
+import {
+  isLoopbackUrl,
+  LOCAL_ENDPOINT_PRESETS,
+  type CustomEndpoint,
+} from "../providers/customEndpoints";
 import { providerDescriptors } from "../providers/providerRegistry";
 import { thinkingLevelsFor } from "../providers/thinkingLevels";
 import { backActionId, useBackAction } from "./actionStack";
@@ -1877,6 +1889,7 @@ function ConfigSheet({
   const [view, setView] = useState<"main" | "providers" | "models" | "endpoint">(initialView);
   const [editing, setEditing] = useState<CustomEndpoint | "new" | null>(null);
   const [error, setError] = useState("");
+  const [localModelId, setLocalModelId] = useState(DEFAULT_LOCAL_MODEL.id);
   const bodyRef = useRef<HTMLDivElement>(null);
   const firstView = useRef(true);
   const providers = providerDescriptors(state.settings.customEndpoints);
@@ -1884,6 +1897,24 @@ function ConfigSheet({
   const effortLevels = thinkingLevelsFor(state.model);
   const modelId = state.model?.id ?? state.settings.modelId;
   const modelName = state.model?.name ?? "Choose model";
+  const activeBackend =
+    backendForProvider(state.settings.providerId, state.settings.customEndpoints) ??
+    state.settings.backend;
+  const hasLocalEndpoint = state.settings.customEndpoints.some((endpoint) =>
+    isLoopbackUrl(endpoint.baseUrl),
+  );
+  const localEngine = state.localEngine;
+  const localEngineConfigured = localEngine.configured;
+  const localEngineStatusLabel =
+    localEngine.status === "running"
+      ? `Running · ${localEngine.modelId ?? "local model"}`
+      : localEngine.status === "starting"
+        ? "Starting…"
+        : localEngine.status === "failed"
+          ? `Stopped — ${localEngine.lastError ?? "engine failed"}`
+          : localEngineConfigured
+            ? `Stopped · ${localEngine.modelId ?? "local model"}`
+            : "Not set up — no binary or model yet";
   useEffect(() => {
     if (view === "models") void controller.refreshModels();
   }, [controller, state.settings.providerId, view]);
@@ -1979,6 +2010,161 @@ function ConfigSheet({
                 <header class="sheet-header">
                   <h2>Session</h2>
                 </header>
+                <div class="config-row">
+                  <div>
+                    <b>Backend</b>
+                    <small>Local runs on this phone · HP is your Ollama server</small>
+                  </div>
+                  <div class="config-pills">
+                    {BACKENDS.map((item) => {
+                      const disabled =
+                        item.id === "local" && !hasLocalEndpoint && !localEngineConfigured;
+                      return (
+                        <button
+                          type="button"
+                          class={activeBackend === item.id ? "selected backend" : ""}
+                          key={item.id}
+                          disabled={disabled}
+                          title={disabled ? "Set up the local engine first (see below)" : item.hint}
+                          onClick={() =>
+                            void controller
+                              .selectBackend(item.id)
+                              .catch((error) =>
+                                showToast(error instanceof Error ? error.message : String(error)),
+                              )
+                          }
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div class="config-row">
+                  <div>
+                    <b>Local engine</b>
+                    <small>
+                      {localEngine.download?.state === "downloading"
+                        ? `Downloading ${localEngine.download?.label ?? DEFAULT_LOCAL_MODEL.file} — ${localEngine.download.percent ?? 0}%`
+                        : localEngine.download?.state === "error"
+                          ? `Download failed — ${localEngine.download.message ?? "try again"}`
+                          : localEngineStatusLabel}
+                    </small>
+                  </div>
+                  <div class="config-pills">
+                    {localEngine.status === "running" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void controller
+                            .stopLocalEngine()
+                            .catch((error) =>
+                              showToast(error instanceof Error ? error.message : String(error)),
+                            )
+                        }
+                      >
+                        Stop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!localEngineConfigured}
+                        title={
+                          localEngineConfigured
+                            ? "Start the on-phone GGUF engine"
+                            : "Set up the binary and a model first — download, upload, or sideload both into Download/ACODE"
+                        }
+                        onClick={() =>
+                          void controller
+                            .startLocalEngine()
+                            .catch((error) =>
+                              showToast(error instanceof Error ? error.message : String(error)),
+                            )
+                        }
+                      >
+                        Start
+                      </button>
+                    )}
+                    {!localEngine.binaryPath && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={localEngine.download?.state === "downloading"}
+                          title={`Download ${AKODE_BINARY_RELEASE.bundleName} (~${formatBytes(AKODE_BINARY_RELEASE.tarballSizeBytes)}) into Download/ACODE/bin — the release asset must be published first`}
+                          onClick={() =>
+                            void controller
+                              .downloadLocalBinary()
+                              .then(() => showToast("Installed llama-server"))
+                              .catch((error) =>
+                                showToast(error instanceof Error ? error.message : String(error)),
+                              )
+                          }
+                        >
+                          Download binary
+                        </button>
+                        <button
+                          type="button"
+                          title="Pick the .tar.gz bundle (or the llama-server file) from storage"
+                          onClick={() =>
+                            void controller
+                              .uploadLocalBinary()
+                              .then(() => showToast("Installed llama-server"))
+                              .catch((error) =>
+                                showToast(error instanceof Error ? error.message : String(error)),
+                              )
+                          }
+                        >
+                          Upload binary
+                        </button>
+                        <button
+                          type="button"
+                          title="Look for a sideloaded bundle in Download/ACODE/bin"
+                          onClick={() =>
+                            void controller
+                              .detectSideloadedBinary()
+                              .then(() => showToast("Found sideloaded llama-server"))
+                              .catch((error) =>
+                                showToast(error instanceof Error ? error.message : String(error)),
+                              )
+                          }
+                        >
+                          Detect binary
+                        </button>
+                      </>
+                    )}
+                    {!localEngine.modelPath && (
+                      <>
+                        <select
+                          value={localModelId}
+                          aria-label="Local model to download"
+                          onChange={(event) => setLocalModelId(event.currentTarget.value)}
+                        >
+                          {LOCAL_MODELS.map((model) => (
+                            <option value={model.id} key={model.id}>
+                              {model.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={localEngine.download?.state === "downloading"}
+                          title={`Download ${(localModelById(localModelId) ?? DEFAULT_LOCAL_MODEL).label} (~${formatBytes((localModelById(localModelId) ?? DEFAULT_LOCAL_MODEL).sizeBytes)}) into Download/ACODE/models`}
+                          onClick={() => {
+                            const model = localModelById(localModelId) ?? DEFAULT_LOCAL_MODEL;
+                            void controller
+                              .downloadLocalModel(model)
+                              .then(() => showToast(`Downloaded ${model.file}`))
+                              .catch((error) =>
+                                showToast(error instanceof Error ? error.message : String(error)),
+                              );
+                          }}
+                        >
+                          Download model
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
                 <div class="config-row">
                   <div>
                     <b>Permission</b>
@@ -2172,6 +2358,7 @@ function EndpointForm({
   onRemoved: () => void;
 }) {
   const extraIds = endpoint ? (state.settings.customModels[endpoint.id] ?? []) : [];
+  const [preset, setPreset] = useState("");
   const [name, setName] = useState(endpoint?.name ?? "");
   const [baseUrl, setBaseUrl] = useState(endpoint?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -2259,6 +2446,32 @@ function EndpointForm({
         if (!busy) save();
       }}
     >
+      {!endpoint && (
+        <label class="field-label">
+          Preset
+          <select
+            value={preset}
+            aria-label="Endpoint preset"
+            onChange={(event) => {
+              const selected = LOCAL_ENDPOINT_PRESETS.find(
+                (item) => item.name === event.currentTarget.value,
+              );
+              setPreset(event.currentTarget.value);
+              if (selected) {
+                setName(selected.name);
+                setBaseUrl(selected.baseUrl);
+              }
+            }}
+          >
+            <option value="">Custom…</option>
+            {LOCAL_ENDPOINT_PRESETS.map((item) => (
+              <option key={item.name} value={item.name}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label class="field-label">
         Name
         <input

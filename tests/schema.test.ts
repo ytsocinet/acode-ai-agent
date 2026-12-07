@@ -30,7 +30,11 @@ test("compaction defaults come from Pi instead of a local copy", () => {
   expect(parseSettings({}).showTaskTray).toBe(true);
   expect(DEFAULT_SETTINGS.showTaskTray).toBe(true);
   expect(parseSettings({}).customEndpoints).toEqual([]);
-  expect(DEFAULT_SETTINGS.customEndpoints).toEqual([]);
+  // Fresh installs start with the HP Ollama endpoint seeded (call #5).
+  expect(DEFAULT_SETTINGS.customEndpoints).toHaveLength(1);
+  expect(DEFAULT_SETTINGS.customEndpoints[0].id).toBe("hp-ollama");
+  expect(DEFAULT_SETTINGS.customEndpoints[0].baseUrl).toBe("http://100.71.192.20:11434/v1");
+  expect(DEFAULT_SETTINGS.customEndpoints[0].localCompat).toBe(true);
 });
 
 test("retired Acode selections fall back to OpenRouter without changing other settings", () => {

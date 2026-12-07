@@ -1,6 +1,6 @@
-# Acode AI Agent
+# AKode Agent Swarm
 
-<p align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/acode-ai-agent/main/assets/banner.png" alt="Acode AI Agent: a coding agent in an Acode tab" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/akode-agent-swarm/main/assets/banner.png" alt="AKode Agent Swarm: a coding agent in an Acode tab" width="100%"></p>
 
 A coding agent for [Acode](https://acode.app). It opens as an editor tab, reads and edits your project, searches the web, and runs shell commands on Terminal-backed folders. You connect your own model provider.
 
@@ -29,18 +29,18 @@ There is no backend. Requests go straight to the provider you connect.
 
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/acode-ai-agent/main/assets/screenshots/chat.png" alt="New chat with starter prompts" width="240"><br><sub>Start a chat</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/acode-ai-agent/main/assets/screenshots/codemode.png" alt="A codemode script card and its results table" width="240"><br><sub>Codemode script</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/akode-agent-swarm/main/assets/screenshots/chat.png" alt="New chat with starter prompts" width="240"><br><sub>Start a chat</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/akode-agent-swarm/main/assets/screenshots/codemode.png" alt="A codemode script card and its results table" width="240"><br><sub>Codemode script</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/acode-ai-agent/main/assets/screenshots/question.png" alt="The agent asking which option to use" width="240"><br><sub>The agent asks instead of guessing</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/acode-ai-agent/main/assets/screenshots/session.png" alt="Session sheet with permission, auto-compact, provider and model" width="240"><br><sub>Permission, provider and model</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/akode-agent-swarm/main/assets/screenshots/question.png" alt="The agent asking which option to use" width="240"><br><sub>The agent asks instead of guessing</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Acode-Foundation/akode-agent-swarm/main/assets/screenshots/session.png" alt="Session sheet with permission, auto-compact, provider and model" width="240"><br><sub>Permission, provider and model</sub></td>
   </tr>
 </table>
 
 ## Install
 
-From the plugin store: **Settings → Plugins**, search for **Acode AI Agent**, install and enable it.
+From the plugin store: **Settings → Plugins**, search for **AKode Agent Swarm**, install and enable it.
 
 From a zip: run `npm run build` (or download a release), then **Settings → Plugins → + → LOCAL** and pick `plugin.zip`.
 
@@ -306,7 +306,7 @@ Suggestions appear as a compact card above the message input after you opt in, s
 
 ## Contributing
 
-See [contributing.md](https://github.com/Acode-Foundation/acode-ai-agent/blob/main/contributing.md) for development setup, the extension API, advertising configuration, and release checks.
+See [contributing.md](https://github.com/Acode-Foundation/akode-agent-swarm/blob/main/contributing.md) for development setup, the extension API, advertising configuration, and release checks.
 
 ## License
 

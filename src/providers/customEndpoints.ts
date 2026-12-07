@@ -56,12 +56,39 @@ export type CustomEndpointDraft = {
 
 const RESERVED_PROVIDER_IDS = new Set<string>(BUILTIN_PROVIDER_IDS);
 
+/** Aaron's HP Ollama server on Tailscale (100.71.x is only reachable on the tailnet). */
+export const HP_OLLAMA_BASE_URL = "http://100.71.192.20:11434/v1";
+
+/** Models confirmed pulled on the HP; the /models probe refreshes the list live. */
+export const HP_OLLAMA_MODELS = ["llama3.2:3b", "qwen2.5-coder:3b"];
+
+/**
+ * The HP Ollama endpoint as seeded for fresh installs (see DEFAULT_SETTINGS):
+ * keyless, localCompat (no developer role, no reasoning effort), models
+ * pre-filled from Aaron's HP pulls, live refresh on.
+ */
+export function hpOllamaEndpoint(): CustomEndpoint {
+  return finalizeCustomEndpoint(
+    {
+      name: "HP Ollama",
+      baseUrl: HP_OLLAMA_BASE_URL,
+      models: [...HP_OLLAMA_MODELS],
+      fetchModels: true,
+      vision: false,
+      reasoning: false,
+      localCompat: true,
+    },
+    [],
+  );
+}
+
 /** Typical OpenAI-compatible local servers. Replace the LAN IP with the machine running the server. */
 export const LOCAL_ENDPOINT_PRESETS = [
   { name: "llama.cpp", baseUrl: "http://192.168.1.10:8080/v1" },
   { name: "vLLM", baseUrl: "http://192.168.1.10:8000/v1" },
   { name: "LM Studio", baseUrl: "http://192.168.1.10:1234/v1" },
   { name: "Ollama", baseUrl: "http://192.168.1.10:11434/v1" },
+  { name: "HP Ollama", baseUrl: HP_OLLAMA_BASE_URL },
 ] as const;
 
 export const LOCAL_OPENAI_COMPAT = {

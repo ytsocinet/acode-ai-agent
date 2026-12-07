@@ -1,6 +1,6 @@
 import icon from "../../icon.svg";
 
-export const AGENT_ICON_CLASS = "acode-ai-agent-icon";
+export const AGENT_ICON_CLASS = "akode-agent-swarm-icon";
 export const AGENT_ICON_MASK = `url("data:image/svg+xml,${encodeURIComponent(icon)}") center / contain no-repeat`;
 
 export function installPluginIcon(): () => void {

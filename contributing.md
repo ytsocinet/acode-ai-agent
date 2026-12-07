@@ -1,6 +1,6 @@
 # Contributing
 
-Development, extension, and release documentation for Acode AI Agent. For installation and usage, see the [README](readme.md).
+Development, extension, and release documentation for AKode Agent Swarm. For installation and usage, see the [README](readme.md).
 
 ## Development
 
@@ -34,7 +34,7 @@ Focused checks: `npx vitest run tests/sponsors.test.ts tests/elo.test.ts tests/s
 Other Acode plugins can extend the agent once it has loaded:
 
 ```js
-const runtime = acode.require("acode.ai.agent.runtime");
+const runtime = acode.require("akode.agent.swarm.runtime");
 
 runtime.registerTool(myPiAgentTool);
 runtime.registerTool(myRarelyUsedTool, { exposure: "deferred" });

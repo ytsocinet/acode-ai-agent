@@ -15,7 +15,7 @@ type HostKv = {
   keys?(): Promise<string[]>;
 };
 
-const IDB_NAME = "acode-ai-agent";
+const IDB_NAME = "akode-agent-swarm";
 const IDB_VERSION = 1;
 const IDB_STORE = "kv";
 

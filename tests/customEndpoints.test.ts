@@ -7,6 +7,8 @@ import {
   createOpenAICompatibleProvider,
   customEndpointModel,
   finalizeCustomEndpoint,
+  HP_OLLAMA_BASE_URL,
+  hpOllamaEndpoint,
   isLoopbackUrl,
   isReservedProviderId,
   LOCAL_ENDPOINT_PRESETS,
@@ -131,12 +133,46 @@ test("local presets use LAN IPs and llama.cpp / vLLM ports", () => {
     "vLLM",
     "LM Studio",
     "Ollama",
+    "HP Ollama",
   ]);
   expect(LOCAL_ENDPOINT_PRESETS[0]?.baseUrl).toBe("http://192.168.1.10:8080/v1");
   expect(LOCAL_ENDPOINT_PRESETS[1]?.baseUrl).toBe("http://192.168.1.10:8000/v1");
+  expect(LOCAL_ENDPOINT_PRESETS[4]?.baseUrl).toBe("http://100.71.192.20:11434/v1");
   for (const preset of LOCAL_ENDPOINT_PRESETS) {
     expect(isLoopbackUrl(preset.baseUrl)).toBe(false);
   }
+});
+
+test("HP Ollama preset finalizes as a keyless local-compat endpoint", () => {
+  const endpoint = finalizeCustomEndpoint(
+    {
+      name: "HP Ollama",
+      baseUrl: "http://100.71.192.20:11434/v1",
+      models: "llama3.2:3b",
+      localCompat: true,
+    },
+    [],
+  );
+  expect(endpoint.id).toBe("hp-ollama");
+  expect(endpoint.baseUrl).toBe("http://100.71.192.20:11434/v1");
+  expect(endpoint.localCompat).toBe(true);
+  const model = customEndpointModel(endpoint, "llama3.2:3b");
+  expect(model.compat).toEqual(LOCAL_OPENAI_COMPAT);
+  const provider = createOpenAICompatibleProvider(endpoint);
+  expect(provider.id).toBe("hp-ollama");
+  expect(provider.getModels().map((item) => item.id)).toEqual(["llama3.2:3b"]);
+});
+
+test("hpOllamaEndpoint seeds the HP endpoint with pre-filled models", () => {
+  const endpoint = hpOllamaEndpoint();
+  expect(endpoint.id).toBe("hp-ollama");
+  expect(endpoint.name).toBe("HP Ollama");
+  expect(endpoint.baseUrl).toBe(HP_OLLAMA_BASE_URL);
+  expect(endpoint.models).toEqual(["llama3.2:3b", "qwen2.5-coder:3b"]);
+  expect(endpoint.fetchModels).toBe(true);
+  expect(endpoint.localCompat).toBe(true);
+  expect(endpoint.vision).toBe(false);
+  expect(endpoint.reasoning).toBe(false);
 });
 
 test("registry lists and resolves a custom llama.cpp endpoint", () => {

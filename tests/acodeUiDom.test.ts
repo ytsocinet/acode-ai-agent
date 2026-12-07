@@ -52,9 +52,9 @@ function pluginsPage() {
          <div class="tab-indicator"></div>
        </div>
        <div class="list scroll" tabindex="0">
-         <div data-id="acode.ai.agent" class="list-item" data-action="open">
+         <div data-id="akode.agent.swarm" class="list-item" data-action="open">
            <div class="plugin-header">
-             <span class="plugin-name">Acode AI Agent</span><span class="plugin-version">v0.3.0</span>
+             <span class="plugin-name">AKode Agent Swarm</span><span class="plugin-version">v0.3.0</span>
              <span class="plugin-toggle-switch" data-enabled="true"><span class="plugin-toggle-track"></span></span>
            </div>
          </div>
@@ -82,8 +82,8 @@ test("lists the plugins page's tabs, rows and row switches, not the containers t
       '[3] tab "Installed" (selected)',
       '[4] tab "All"',
       '[5] tab "Owned"',
-      '[6] item "Acode AI Agent" (acode.ai.agent)',
-      '[7] toggle "Acode AI Agent switch" on',
+      '[6] item "AKode Agent Swarm" (akode.agent.swarm)',
+      '[7] toggle "AKode Agent Swarm switch" on',
     ].join("\n"),
   );
 });
@@ -103,7 +103,7 @@ test("switching tabs and opening a plugin are free; its switch follows the permi
 
 test("tabs a tab bar handles for its children are listed and reach the bar's handler", async () => {
   const element = page(
-    "Acode AI Agent",
+    "AKode Agent Swarm",
     `<div class="options">
        <span class="tab active" data-tab="overview" tabindex="0">Overview</span>
        <span class="tab" data-tab="changelog" tabindex="0">Changelog</span>

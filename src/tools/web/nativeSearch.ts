@@ -63,7 +63,7 @@ async function searchOpenAI(
   if (useCodex) {
     const accountId = extractAccountId(auth.apiKey);
     if (accountId) headers["chatgpt-account-id"] = accountId;
-    headers.originator = "acode-ai-agent";
+    headers.originator = "akode-agent-swarm";
   }
 
   const filters = splitDomainFilter(options.domainFilter);

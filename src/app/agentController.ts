@@ -35,7 +35,37 @@ import { ProviderRegistry } from "../providers/providerRegistry";
 import { AgentSession, type RevertResult } from "../session/agentSession";
 import { pickGlobalSkillsFolder } from "../session/workspaceResources";
 import {
+  backendForProvider,
+  hpEndpoint,
+  HP_OLLAMA_MODELS,
+  localEndpoint,
+  localEngineEndpointDraft,
+  type BackendId,
+} from "../providers/backends";
+import { downloadModel, listSideloadedModels, verifyModelFile } from "../localEngine/downloads";
+import {
+  AKODE_BINARY_RELEASE,
+  detectSideloadedBinary,
+  downloadBinaryBundle,
+  installBinaryFromArchive,
+  installBinaryFromFile,
+  sideloadBinaryFolderLabel,
+} from "../localEngine/binary";
+import {
+  LOCAL_ENGINE_BINARY_DIR_ALPINE,
+  LOCAL_ENGINE_MODEL_DIR_ALPINE,
+} from "../localEngine/constants";
+import {
+  createLocalEngineServer,
+  LocalEngineServer,
+  type LocalEngineSnapshot,
+} from "../localEngine/server";
+import { getPluginExecutor } from "../localEngine/executor";
+import { localModelByFile, type LocalModel } from "../localEngine/models";
+import {
+  BUILTIN_PROVIDER_IDS,
   finalizeCustomEndpoint,
+  HP_OLLAMA_BASE_URL,
   normalizeOpenAIBaseUrl,
   probeOpenAIModels,
   upsertCustomEndpoint,
@@ -67,6 +97,8 @@ export class AgentController {
   #authAbort?: AbortController;
   #authTabAbort?: AbortController;
   #startup?: Promise<void>;
+  #localEngine?: LocalEngineServer;
+  #localEngineDownload?: LocalEngineSnapshot["download"];
   #authPrompt?: { resolve(value: string): void; reject(error: Error): void };
   #state: PublicAgentState;
 
@@ -88,6 +120,7 @@ export class AgentController {
       compacting: false,
       models: [],
       settings: this.settings.value,
+      localEngine: { status: "stopped", configured: false },
       usage: { tokens: 0, cost: 0 },
       contextTokens: 0,
       chats: [],
@@ -690,6 +723,74 @@ export class AgentController {
     void this.#refreshProviderModel(providerId, model.id);
   }
 
+  /**
+   * Switch the backend family (Local / HP / Cloud) and the active provider
+   * with it. Local starts the on-phone GGUF engine if it is not running
+   * and creates the loopback endpoint from its preset on first use; HP
+   * creates the HP Ollama endpoint from its preset on first use, probing
+   * /models and falling back to the pre-filled model list when the HP is
+   * unreachable. Cloud returns to a built-in provider.
+   */
+  async selectBackend(backend: BackendId): Promise<void> {
+    if (backend === "local") {
+      const endpoint = await this.ensureLocalEndpoint();
+      if (this.#model().providerId !== endpoint.id) await this.selectProvider(endpoint.id);
+      return;
+    }
+    if (backend === "hp") {
+      const endpoint = await this.ensureHpEndpoint();
+      if (this.#model().providerId !== endpoint.id) await this.selectProvider(endpoint.id);
+      return;
+    }
+    const current = this.#model().providerId;
+    if (this.providers.customEndpoint(current)) {
+      const fallback = (BUILTIN_PROVIDER_IDS as readonly string[]).includes(
+        this.settings.value.providerId,
+      )
+        ? this.settings.value.providerId
+        : "openrouter";
+      await this.selectProvider(fallback);
+      return;
+    }
+    this.settings.update({ backend: "cloud" });
+  }
+
+  /**
+   * The saved Local Engine endpoint, starting the on-phone server first
+   * and creating the endpoint from its preset if needed. The server must
+   * be healthy before /models probing, so the endpoint is only created
+   * after the engine answers /health. Never falls back to cloud — if the
+   * engine cannot start, this throws a plain error instead.
+   */
+  async ensureLocalEndpoint(): Promise<CustomEndpoint> {
+    const settings = this.settings.value.localEngine;
+    if (!settings.binaryPath || !settings.modelPath)
+      throw new Error(
+        "Local engine isn't set up yet — install the llama-server binary and download or sideload a GGUF model first (Local engine settings).",
+      );
+    await this.startLocalEngine();
+    const existing = localEndpoint(this.settings.value.customEndpoints);
+    if (existing) return existing;
+    const { endpoint } = await this.saveCustomEndpoint(localEngineEndpointDraft(settings.modelId));
+    return endpoint;
+  }
+
+  /** The saved HP Ollama endpoint, creating it from the preset if needed. */
+  async ensureHpEndpoint(): Promise<CustomEndpoint> {
+    const existing = hpEndpoint(this.settings.value.customEndpoints);
+    if (existing) return existing;
+    const { endpoint } = await this.saveCustomEndpoint({
+      name: "HP Ollama",
+      baseUrl: HP_OLLAMA_BASE_URL,
+      models: [...HP_OLLAMA_MODELS],
+      fetchModels: true,
+      localCompat: true,
+      vision: false,
+      reasoning: false,
+    });
+    return endpoint;
+  }
+
   selectModel(modelId: string): void {
     const { providerId, thinkingLevel } = this.#model();
     const model = this.providers.resolveModel(providerId, modelId);
@@ -891,7 +992,7 @@ export class AgentController {
     this.#emit();
     if (!revoked)
       throw new Error(
-        "Signed out locally. Remote revocation could not be confirmed; disconnect Acode AI Agent in ChatGPT Settings → Usage.",
+        "Signed out locally. Remote revocation could not be confirmed; disconnect AKode Agent Swarm in ChatGPT Settings → Usage.",
       );
   }
 
@@ -1107,17 +1208,264 @@ export class AgentController {
   /** Change the active chat's model; new chats start on the latest choice. */
   #chooseModel(patch: Partial<ModelSelection>): void {
     const next = { ...this.#model(), ...patch };
+    const backend = backendForProvider(next.providerId, this.settings.value.customEndpoints);
     void this.#activeSession()
       ?.applyModel(next)
       .catch((error) => console.warn("AI model could not be applied to the chat", error));
-    this.settings.update(next);
+    // The backend pill follows the active provider; unclassified custom
+    // endpoints leave the stored choice alone rather than guessing.
+    this.settings.update(backend ? { ...next, backend } : next);
   }
 
   #emit(): void {
     this.#state.settings = { ...this.settings.value, ...this.#model() };
+    this.#state.localEngine = this.#localEngineSnapshot();
     this.#state.chats = this.#summaries();
     this.#state.activeChatId = this.#activeId;
     this.changes.emit(this.state);
+  }
+
+  /** On-phone GGUF engine state for the UI (ConfigSheet local-engine row + backend pill). */
+  #localEngineSnapshot(): LocalEngineSnapshot {
+    const settings = this.settings.value.localEngine;
+    const base = this.#localEngine
+      ? this.#localEngine.snapshot(settings)
+      : {
+          status: "stopped" as const,
+          configured: Boolean(settings.binaryPath && settings.modelPath),
+          binaryPath: settings.binaryPath || undefined,
+          modelPath: settings.modelPath || undefined,
+          modelId: settings.modelId || undefined,
+        };
+    return { ...base, download: this.#localEngineDownload };
+  }
+
+  /** The shared local engine server, created on first use. Throws outside Acode (no Terminal executor). */
+  #localEngineServer(): LocalEngineServer {
+    if (!this.#localEngine) this.#localEngine = createLocalEngineServer();
+    return this.#localEngine;
+  }
+
+  /** Start the on-phone GGUF engine (no-op when it is already running). */
+  async startLocalEngine(): Promise<LocalEngineSnapshot> {
+    // Sideload detection on start: a binary dropped into Download/ACODE/bin
+    // is picked up here, so Start works without any settings tap first.
+    if (!this.settings.value.localEngine.binaryPath) {
+      try {
+        await this.detectSideloadedBinary();
+      } catch {
+        // No sideloaded bundle — start() below reports the missing binary.
+      }
+    }
+    const snapshot = await this.#localEngineServer().start(this.settings.value.localEngine);
+    this.#emit();
+    return snapshot;
+  }
+
+  /** Stop the on-phone GGUF engine. */
+  async stopLocalEngine(): Promise<LocalEngineSnapshot> {
+    const snapshot = this.#localEngine
+      ? await this.#localEngine.stop()
+      : this.#localEngineSnapshot();
+    this.#emit();
+    return snapshot;
+  }
+
+  /**
+   * Download a catalog model into the models dir (resume-safe, SHA-256
+   * verified) and point the engine at it. Sideloading — dropping a .gguf
+   * in Download/ACODE/models — works without this; use
+   * refreshSideloadedModels to pick a sideloaded file up.
+   */
+  async downloadLocalModel(model: LocalModel): Promise<{ path: string; bytes: number }> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error(
+        "Model download needs Acode's Terminal executor, which isn't available here.",
+      );
+    this.#localEngineDownload = { state: "downloading", percent: 0 };
+    this.#emit();
+    try {
+      let lastPercent = 0;
+      let lastEmit = 0;
+      const result = await downloadModel({ executor }, model, (progress) => {
+        const percent = progress.percent ?? lastPercent;
+        lastPercent = percent;
+        // Throttle UI updates to ~1/s; a 2 GB download reports constantly.
+        if (Date.now() - lastEmit < 1_000 && percent < 100) return;
+        lastEmit = Date.now();
+        this.#localEngineDownload = { state: "downloading", percent };
+        this.#emit();
+      });
+      this.settings.update({
+        localEngine: {
+          ...this.settings.value.localEngine,
+          modelPath: result.path,
+          modelId: model.id,
+        },
+      });
+      this.#localEngineDownload = { state: "done", percent: 100, message: model.file };
+      this.#emit();
+      return result;
+    } catch (error) {
+      this.#localEngineDownload = {
+        state: "error",
+        message: error instanceof Error ? error.message : String(error),
+      };
+      this.#emit();
+      throw error;
+    }
+  }
+
+  /** Sideloaded .gguf files in the models dir (basenames). */
+  async refreshSideloadedModels(): Promise<string[]> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error(
+        "Listing models needs Acode's Terminal executor, which isn't available here.",
+      );
+    return listSideloadedModels(executor);
+  }
+
+  /** Point the engine at a sideloaded model file (verifies size + SHA-256 when it is a catalog model). */
+  async useSideloadedModel(file: string): Promise<void> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error(
+        "Verifying a model needs Acode's Terminal executor, which isn't available here.",
+      );
+    const catalog = localModelByFile(file);
+    const path = `${LOCAL_ENGINE_MODEL_DIR_ALPINE.replace(/\/+$/, "")}/${file}`;
+    if (catalog) {
+      const check = await verifyModelFile(executor, path, catalog);
+      if (!check.ok) throw new Error(check.error ?? "Model file failed verification.");
+    }
+    this.settings.update({
+      localEngine: {
+        ...this.settings.value.localEngine,
+        modelPath: path,
+        modelId: catalog?.id ?? file.replace(/\.gguf$/i, ""),
+      },
+    });
+    this.#emit();
+  }
+
+  /**
+   * Download the llama-server bundle from the GitHub release, extract it
+   * into Download/ACODE/bin, and point the engine at it. The release
+   * asset must be published first (see AKODE_BINARY_RELEASE) — until then
+   * this fails plainly and the upload/sideload paths are the way in.
+   */
+  async downloadLocalBinary(): Promise<{ binaryPath: string }> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error(
+        "Binary download needs Acode's Terminal executor, which isn't available here.",
+      );
+    this.#localEngineDownload = {
+      state: "downloading",
+      percent: 0,
+      label: AKODE_BINARY_RELEASE.bundleName,
+    };
+    this.#emit();
+    try {
+      let lastPercent = 0;
+      let lastEmit = 0;
+      const downloaded = await downloadBinaryBundle(
+        { executor },
+        AKODE_BINARY_RELEASE,
+        (progress) => {
+          const percent = progress.percent ?? lastPercent;
+          lastPercent = percent;
+          if (Date.now() - lastEmit < 1_000 && percent < 100) return;
+          lastEmit = Date.now();
+          this.#localEngineDownload = {
+            state: "downloading",
+            percent,
+            label: AKODE_BINARY_RELEASE.bundleName,
+          };
+          this.#emit();
+        },
+      );
+      const installed = await installBinaryFromArchive(executor, downloaded.path);
+      this.settings.update({
+        localEngine: { ...this.settings.value.localEngine, binaryPath: installed.binaryPath },
+      });
+      this.#localEngineDownload = {
+        state: "done",
+        percent: 100,
+        message: AKODE_BINARY_RELEASE.bundleName,
+        label: AKODE_BINARY_RELEASE.bundleName,
+      };
+      this.#emit();
+      return installed;
+    } catch (error) {
+      this.#localEngineDownload = {
+        state: "error",
+        message: error instanceof Error ? error.message : String(error),
+        label: AKODE_BINARY_RELEASE.bundleName,
+      };
+      this.#emit();
+      throw error;
+    }
+  }
+
+  /**
+   * Upload the binary: the user picks the .tar.gz bundle (or the
+   * llama-server file itself) from storage; it is installed into
+   * Download/ACODE/bin and verified. A picked file the app cannot read
+   * as a path (e.g. a content:// pick) fails plainly and points at
+   * sideloading instead.
+   */
+  async uploadLocalBinary(): Promise<{ binaryPath: string }> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error("Binary upload needs Acode's Terminal executor, which isn't available here.");
+    const browser = acode.require("fileBrowser") as FileBrowser | undefined;
+    if (typeof browser !== "function") throw new Error("Acode's file picker is unavailable.");
+    let picked: SelectedFile;
+    try {
+      picked = await browser("file", "Choose the llama-server bundle (.tar.gz)", true);
+    } catch (error) {
+      if (/cancel|abort/i.test(error instanceof Error ? error.message : String(error))) {
+        throw new Error("Binary upload cancelled.");
+      }
+      throw error;
+    }
+    const path = fileUrlToStoragePath(picked.url);
+    if (!path)
+      throw new Error(
+        `Could not read "${picked.name}" as a file path — move the bundle into ${sideloadBinaryFolderLabel()} instead (sideload).`,
+      );
+    const installed = await installBinaryFromFile(executor, path);
+    this.settings.update({
+      localEngine: { ...this.settings.value.localEngine, binaryPath: installed.binaryPath },
+    });
+    this.#emit();
+    return installed;
+  }
+
+  /**
+   * Detect a sideloaded llama-server bundle in Download/ACODE/bin and
+   * point the engine at it. Throws when nothing is there (or the bundle
+   * is incomplete) — the message names the folder.
+   */
+  async detectSideloadedBinary(): Promise<{ binaryPath: string }> {
+    const executor = getPluginExecutor();
+    if (!executor)
+      throw new Error(
+        "Detecting a sideloaded binary needs Acode's Terminal executor, which isn't available here.",
+      );
+    const found = await detectSideloadedBinary(executor, LOCAL_ENGINE_BINARY_DIR_ALPINE);
+    if (!found)
+      throw new Error(
+        `No llama-server found in ${sideloadBinaryFolderLabel()} yet — download it, upload the .tar.gz bundle, or drop the bundle files there.`,
+      );
+    this.settings.update({
+      localEngine: { ...this.settings.value.localEngine, binaryPath: found },
+    });
+    this.#emit();
+    return { binaryPath: found };
   }
 
   #activeSession(): AgentSession | undefined {
@@ -1363,4 +1711,24 @@ function hotkeysPanel(): CommandPanelData {
       { label: "Close picker", value: "Escape" },
     ],
   };
+}
+
+/**
+ * Turn an Acode file-picker URL into a storage path the Executor can use.
+ * file:///storage/emulated/0/... → /storage/emulated/0/...; a bare
+ * /storage/... path passes through. content:// and anything else return
+ * undefined — the caller points the user at sideloading instead.
+ */
+export function fileUrlToStoragePath(url: string): string | undefined {
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("/")) return trimmed;
+  if (trimmed.startsWith("file://")) {
+    try {
+      return decodeURIComponent(new URL(trimmed).pathname);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }

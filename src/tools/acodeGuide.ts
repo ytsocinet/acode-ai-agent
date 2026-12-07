@@ -50,7 +50,7 @@ export const ACODE_GUIDE: Readonly<Record<string, string>> = {
     "Unsaved tabs show a dot; Ctrl+S saves, save-all-changes saves every tab; autosave saves after a delay.",
   ].join("\n"),
   agent: [
-    "You are the Acode AI Agent plugin. How the user works with you:",
+    "You are the AKode Agent Swarm plugin. How the user works with you:",
     "- Open: the AI Agent sidebar app, or the command palette (AI Agent: Open, AI Agent: New conversation).",
     "- ⋮ in the agent tab: Provider access (API keys, subscription sign-in, local OpenAI-compatible endpoints) and agent settings.",
     "- The composer chip (e.g. 'Ask · Med · model'): permission mode (Ask approves every edit, delete and command; Allow edits; Full access), thinking level, and model.",
