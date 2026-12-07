@@ -62,7 +62,7 @@ jobs:
           MESSAGE: ${{ steps.publish.outputs.message }}
         run: |
           {
-            echo "### AKode Agent Swarm $VERSION.: $RESULT"
+            echo "### AKode Agent Swarm $VERSION: $RESULT"
             echo
             echo "$MESSAGE"
           } >> "$GITHUB_STEP_SUMMARY"
