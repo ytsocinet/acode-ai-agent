@@ -6,7 +6,7 @@
   "version": "0.6.1",
   "readme": "readme.md",
   "changelogs": "changelogs.md",
-  "repository": "https://github.com/Acode-Foundation/akode-agent-swarm",
+  "repository": "https://github.com/ytsocinet/acode-ai-agent",
   "icon": "icon-ai.png",
   "files": [],
   "minVersionCode": 1002,
